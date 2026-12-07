@@ -42,6 +42,15 @@ class LanguageFixture {
 	/** @var array<string, array<string, string>> Translations by original value, then language. */
 	public static $string_translations = array();
 
+	/** @var array<int, string> Language each post was translated from, '' for an original; only where set. */
+	public static $sources = array();
+
+	/** @var array<int, array<string, mixed>> Post meta, for suites without WordPress (wp-functions.php). */
+	public static $meta = array();
+
+	/** Home page address in the default language; other languages add "/<code>/". */
+	const HOME = 'https://example.test/';
+
 	/**
 	 * Start over with these languages.
 	 *
@@ -66,6 +75,8 @@ class LanguageFixture {
 		self::$terms               = array();
 		self::$registered          = array();
 		self::$string_translations = array();
+		self::$sources             = array();
+		self::$meta                = array();
 
 		if ( function_exists( __NAMESPACE__ . '\\on_reset' ) ) {
 			on_reset();
@@ -86,6 +97,51 @@ class LanguageFixture {
 			'type'  => $type,
 			'group' => null === $group ? 'post-' . $id : (string) $group,
 		);
+	}
+
+	/**
+	 * Which language a post was translated from ('' for the original), as WPML
+	 * records it. Without one, the first post of a group is the original.
+	 *
+	 * @param int    $id
+	 * @param string $source
+	 */
+	public static function source( $id, $source ) {
+		self::$sources[ (int) $id ] = (string) $source;
+	}
+
+	/**
+	 * The language a post was translated from: as recorded, else '' for the
+	 * first post of its group and that post's language for the others.
+	 *
+	 * @param int $id
+	 * @return string|null Null for a post the fixture does not know.
+	 */
+	public static function source_of( $id ) {
+		$id = (int) $id;
+
+		if ( ! isset( self::$posts[ $id ] ) ) {
+			return null;
+		}
+
+		if ( isset( self::$sources[ $id ] ) ) {
+			return self::$sources[ $id ];
+		}
+
+		$group = self::post_group( $id );
+		$first = (int) reset( $group );
+
+		return $first === $id ? '' : self::$posts[ $first ]['lang'];
+	}
+
+	/**
+	 * The home address in a language, as both fakes build it.
+	 *
+	 * @param string|null $lang
+	 * @return string
+	 */
+	public static function home( $lang ) {
+		return self::HOME . ( null === $lang || $lang === self::$default ? '' : $lang . '/' );
 	}
 
 	/**

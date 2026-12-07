@@ -374,6 +374,15 @@ Language::switch_to( 'ru' );            // queries and strings in Russian…
 Language::restore();                    // …until here; calls nest
 Language::switch_to( Language::ALL );   // no language at all
 
+Language::home_url( 'ru' );             // 'https://example.com/ru/'
+Language::permalink( $post_id );        // the post's address in its own language
+
+Language::set_post_language( $id, 'ru' );
+Language::link_translations( array( 'lv' => 30, 'en' => 12 ) );   // the first is the original
+Language::set_term_language( $term_id, 'en' );
+Language::link_term_translations( array( 'lv' => 5, 'en' => 6 ) );
+Language::source_language( $id );       // '' original, 'lv' translated from Latvian, null unknown
+
 Language::register_string( 'my-plugin', 'button', 'Download' );
 Language::translate_string( 'Download', 'my-plugin', 'button' );        // current language
 Language::translate_string( 'Download', 'my-plugin', 'button', 'ru' );
@@ -409,6 +418,16 @@ rather than reporting no language at all.
 in, not the locale WordPress loads translation files for; follow it with
 `switch_to_locale( Language::locale_for( $code ) )` where that matters.
 
+`permalink()` switches to the post's language first: WPML builds an address in
+the language being viewed, so a Latvian post asked for from an English page gets
+an English address that is not its own. Polylang uses the post's own language.
+
+**Which version is the original** is recorded by WPML and not by Polylang,
+whose WPML layer guesses the lowest id. `source_language()` reads WPML, and on
+Polylang the post meta `_wp_packages_source_language`, which
+`link_translations()` and `set_source_language()` write. A site moving from WPML
+to Polylang copies WPML's answer into that meta before switching.
+
 Polylang lists only the strings registered during the request that shows its
 Strings screen, so call `register_string()` on every admin request, not once on
 activation.
@@ -432,6 +451,7 @@ F::reset( array( 'lv' => 'lv_LV', 'en' => 'en_US' ), 'lv' );
 F::post( 30, 'lv', 'post', 'worksheet' );   // posts in one group are translations
 F::post( 12, 'en', 'post', 'worksheet' );
 F::term( 5, 'lv', 'category' );             // term_taxonomy_id is 1005
+F::source( 12, 'lv' );                      // WPML's record: translated from Latvian
 F::string_translation( 'Lejupielādēt', array( 'en' => 'Download' ) );
 F::$current = 'en';                         // the request's language
 ```
@@ -447,7 +467,10 @@ loading a second one throws. The fakes answer the hooks the way the real
 plugins do, including the differences above, so code that still calls WPML's
 hooks directly can be tested on a Polylang site too. They need `add_filter()`,
 `add_action()`, `apply_filters()` and `do_action()` from WordPress or the
-suite's stubs.
+suite's stubs. Addresses are `https://example.test/`, with `<code>/` after it
+for languages other than the default; `wp-functions.php` builds `get_permalink()`
+through `post_link`, where the fake WPML puts the current language and the fake
+Polylang the post's, as the real ones do.
 
 ## Footer
 
