@@ -208,6 +208,31 @@ function element_translations( $empty, $trid, $element_type = 'post_post' ) {
 	return $found;
 }
 
+/**
+ * WPML answers get_term() with the current language's translation of the term
+ * ("adjust IDs"), so code that reads a term's language through get_term()
+ * gets the wrong one. Reproduced here.
+ */
+function adjust_term( $term ) {
+	if ( ! is_object( $term ) || ! isset( $term->term_id ) || null === F::$current ) {
+		return $term;
+	}
+
+	$group = F::term_group( (int) $term->term_id );
+
+	if ( ! isset( $group[ F::$current ] ) || $group[ F::$current ] === (int) $term->term_id ) {
+		return $term;
+	}
+
+	$id = $group[ F::$current ];
+
+	return (object) array(
+		'term_id'          => $id,
+		'term_taxonomy_id' => $id + 1000,
+		'taxonomy'         => F::$terms[ $id ]['taxonomy'],
+	);
+}
+
 /** The object WPML answers wpml_element_language_details with. */
 function element_language_details( $empty, $args ) {
 	$id   = isset( $args['element_id'] ) ? (int) $args['element_id'] : 0;
@@ -316,6 +341,7 @@ function register_hooks() {
 		'wpml_element_language_details'     => array( __NAMESPACE__ . '\\element_language_details', 2 ),
 		'wpml_permalink'                    => array( __NAMESPACE__ . '\\permalink', 2 ),
 		'post_link'                         => array( __NAMESPACE__ . '\\post_link', 2 ),
+		'get_term'                          => array( __NAMESPACE__ . '\\adjust_term', 1 ),
 	);
 
 	foreach ( $hooks as $hook => $callback ) {

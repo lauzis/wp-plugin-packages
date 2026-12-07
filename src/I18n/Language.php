@@ -130,11 +130,11 @@ class Language {
 				$code = function_exists( 'pll_get_term_language' )
 					? self::clean( pll_get_term_language( $term_id ) )
 					: self::UNKNOWN;
-			} elseif ( self::has_filter( 'wpml_element_language_code' ) && function_exists( 'get_term' ) ) {
+			} elseif ( self::has_filter( 'wpml_element_language_code' ) ) {
 				// WPML knows a term by its term_taxonomy_id, not its term_id.
-				$term = get_term( $term_id );
+				$term = self::term_taxonomy( $term_id );
 
-				if ( is_object( $term ) && isset( $term->term_taxonomy_id, $term->taxonomy ) ) {
+				if ( $term ) {
 					$code = self::clean(
 						apply_filters(
 							'wpml_element_language_code',
@@ -376,10 +376,10 @@ class Language {
 
 		if ( self::has_polylang() && function_exists( 'pll_get_term_translations' ) ) {
 			$translations = (array) pll_get_term_translations( $term_id );
-		} elseif ( self::has_filter( 'wpml_object_id' ) && function_exists( 'get_term' ) ) {
-			$term = get_term( $term_id );
+		} elseif ( self::has_filter( 'wpml_object_id' ) ) {
+			$term = self::term_taxonomy( $term_id );
 
-			if ( is_object( $term ) && isset( $term->taxonomy ) ) {
+			if ( $term ) {
 				$own = self::for_term( $term_id );
 
 				foreach ( self::available() as $code ) {
@@ -629,7 +629,7 @@ class Language {
 			return true;
 		}
 
-		if ( ( ! self::has_filter( 'wpml_set_element_language_details' ) && ! self::has_action( 'wpml_set_element_language_details' ) ) || ! function_exists( 'get_term' ) ) {
+		if ( ! self::has_filter( 'wpml_set_element_language_details' ) && ! self::has_action( 'wpml_set_element_language_details' ) ) {
 			return false;
 		}
 
@@ -638,9 +638,9 @@ class Language {
 		$trid   = false;
 
 		foreach ( $translations as $code => $id ) {
-			$term = get_term( $id );
+			$term = self::term_taxonomy( $id );
 
-			if ( ! is_object( $term ) || ! isset( $term->term_taxonomy_id, $term->taxonomy ) ) {
+			if ( ! $term ) {
 				continue;
 			}
 
@@ -927,6 +927,43 @@ class Language {
 		}
 
 		return self::clean( pll_get_post_language( $post_id ) );
+	}
+
+	/**
+	 * A term's term_taxonomy_id and taxonomy, read from the table.
+	 *
+	 * Not through get_term(): WPML filters it to answer with the current
+	 * language's translation, so a term asked about from another language
+	 * would report the wrong language and the wrong translations. Without a
+	 * database (tests), get_term() is the best there is.
+	 *
+	 * @param int $term_id
+	 * @return object|null With term_taxonomy_id and taxonomy.
+	 */
+	private static function term_taxonomy( $term_id ) {
+		global $wpdb;
+
+		if ( isset( $wpdb ) && is_object( $wpdb ) && isset( $wpdb->term_taxonomy ) && method_exists( $wpdb, 'get_row' ) ) {
+			$row = $wpdb->get_row(
+				$wpdb->prepare(
+					"SELECT term_taxonomy_id, taxonomy FROM {$wpdb->term_taxonomy} WHERE term_id = %d LIMIT 1",
+					(int) $term_id
+				)
+			);
+		} elseif ( function_exists( 'get_term' ) ) {
+			$row = get_term( (int) $term_id );
+		} else {
+			$row = null;
+		}
+
+		if ( ! is_object( $row ) || ! isset( $row->term_taxonomy_id, $row->taxonomy ) ) {
+			return null;
+		}
+
+		return (object) array(
+			'term_taxonomy_id' => (int) $row->term_taxonomy_id,
+			'taxonomy'         => (string) $row->taxonomy,
+		);
 	}
 
 	/** The locale configured for the site, ignoring the current request. */
