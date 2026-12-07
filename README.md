@@ -347,23 +347,51 @@ arriving together cannot both migrate.
 
 ## Language
 
-Which language a site, a request, or a post is in. WordPress has no answer to
-this, so every plugin that needs to know writes the same cascade.
+Which language a site, a request, a post or a term is in, and the translations
+between them. WordPress has no answer to this, so every plugin that needs to
+know writes the same cascade. A plugin that asks only `Language` works the same
+on a site with WPML, with Polylang, or with neither.
 
 ```php
-Language::current();            // 'lv'  — the request
-Language::for_post( $id );      // 'fr'  — that post, wherever it is asked from
-Language::default_language();   // 'en'
-Language::available();          // ['en', 'lv']
+Language::current();                    // 'lv'  — the request
+Language::for_post( $id );              // 'fr'  — that post, wherever it is asked from
+Language::for_post( $id, false );       // '' if no plugin knows the post, rather than the request's
+Language::for_term( $term_id );         // 'en'  — '' if the term has none
+Language::default_language();           // 'en'
+Language::available();                  // ['en', 'lv']
+Language::languages();                  // ['lv' => ['code' => 'lv', 'locale' => 'lv_LV', 'name' => 'Latviešu'], …]
 Language::is_multilingual();
-Language::source();             // 'wpml' | 'polylang' | 'filter' | 'none'
-Language::locale();             // 'lv_LV' — when the region matters
+Language::source();                     // 'polylang' | 'wpml' | 'filter' | 'none'
+Language::locale();                     // 'lv_LV' — when the region matters
+Language::locale_for( 'ru' );           // 'ru_RU'
+
+Language::translations( $post_id );     // ['en' => 12, 'lv' => 30], the post included
+Language::translated_post( $id, 'ru' ); // 20, or 0
+Language::term_translations( $term_id );
+Language::translated_term( $term_id, 'en' );
+
+Language::switch_to( 'ru' );            // queries and strings in Russian…
+Language::restore();                    // …until here; calls nest
+Language::switch_to( Language::ALL );   // no language at all
+
+Language::register_string( 'my-plugin', 'button', 'Download' );
+Language::translate_string( 'Download', 'my-plugin', 'button' );        // current language
+Language::translate_string( 'Download', 'my-plugin', 'button', 'ru' );
 ```
 
 WPML and Polylang are handled directly. Anything else answers through
-`wp_packages_current_language` and `wp_packages_post_language` rather than by
-being added here: the list of translation plugins is not something this package
-can keep up with, and a site always knows better than a guess.
+`wp_packages_current_language`, `wp_packages_post_language` and
+`wp_packages_term_language` rather than by being added here: the list of
+translation plugins is not something this package can keep up with, and a site
+always knows better than a guess.
+
+**Polylang is asked first.** Polylang also answers most of WPML's hooks through
+its compatibility layer, so on a Polylang site anything that checks for those
+hooks thinks WPML is there. Its copies differ in places that matter: no
+`default_locale` in `wpml_active_languages`, `false` rather than `'all'` while
+every language is shown, a translation's original guessed as the lowest id.
+WPML never defines `pll_*` functions, so asking Polylang first cannot be
+confused.
 
 Codes come back as the active plugin reports them — a bare `lv`. With no plugin
 the locale's language part is used, so `lv_LV` answers as `lv` and codes stay
@@ -376,6 +404,50 @@ sync has a language while the request has nothing meaningful to say.
 A registered filter that returns nothing is not treated as an answer — that is
 WPML before it has finished setting up, and it falls through to the locale
 rather than reporting no language at all.
+
+`switch_to()` changes the language content is queried and strings translated
+in, not the locale WordPress loads translation files for; follow it with
+`switch_to_locale( Language::locale_for( $code ) )` where that matters.
+
+Polylang lists only the strings registered during the request that shows its
+Strings screen, so call `register_string()` on every admin request, not once on
+activation.
+
+### Testing a plugin against WPML and Polylang
+
+`testing/` (not loaded by the library) has a fake WPML and a fake Polylang over
+the same test content, so a plugin's tests can run unchanged against each:
+
+```php
+// tests/bootstrap.php
+require __DIR__ . '/../vendor/lauzis/wp-plugin-packages/testing/load.php';
+\Lauzis\WpPackages\Testing\load_language_backend( getenv( 'LANG_BACKEND' ) ?: 'none' );
+require __DIR__ . '/../vendor/lauzis/wp-plugin-packages/testing/wp-functions.php'; // without WordPress only
+```
+
+```php
+use Lauzis\WpPackages\Testing\LanguageFixture as F;
+
+F::reset( array( 'lv' => 'lv_LV', 'en' => 'en_US' ), 'lv' );
+F::post( 30, 'lv', 'post', 'worksheet' );   // posts in one group are translations
+F::post( 12, 'en', 'post', 'worksheet' );
+F::term( 5, 'lv', 'category' );             // term_taxonomy_id is 1005
+F::string_translation( 'Lejupielādēt', array( 'en' => 'Download' ) );
+F::$current = 'en';                         // the request's language
+```
+
+```
+LANG_BACKEND=wpml     vendor/bin/phpunit
+LANG_BACKEND=polylang vendor/bin/phpunit
+LANG_BACKEND=none     vendor/bin/phpunit
+```
+
+One backend per process, as on a real site: functions cannot be undefined, so
+loading a second one throws. The fakes answer the hooks the way the real
+plugins do, including the differences above, so code that still calls WPML's
+hooks directly can be tested on a Polylang site too. They need `add_filter()`,
+`add_action()`, `apply_filters()` and `do_action()` from WordPress or the
+suite's stubs.
 
 ## Footer
 
@@ -440,6 +512,9 @@ composer test
 Dependency-free by design: the package requires nothing, and pulling in PHPUnit
 would push that resolution onto every consuming plugin. The suite stubs the few
 WordPress functions the library touches.
+
+`tests/language.php` runs once per translation plugin (`LANG_BACKEND=none`,
+`wpml`, `polylang`), with the same expectations for each.
 
 ## History
 

@@ -10,6 +10,14 @@
         "optimize-autoloader": true
     },
     "scripts": {
-        "test": "php tests/run.php"
+        "test": [
+            "php tests/run.php",
+            "@putenv LANG_BACKEND=none",
+            "php tests/language.php",
+            "@putenv LANG_BACKEND=wpml",
+            "php tests/language.php",
+            "@putenv LANG_BACKEND=polylang",
+            "php tests/language.php"
+        ]
     }
 }

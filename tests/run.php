@@ -1029,102 +1029,19 @@ $newer = preg_replace_callback(
 
 WpPackages_Registry::register( $newer, dirname( __DIR__ ) . '/src/load.php', '/newer' );
 check( 'version compare is semantic, not lexical', WpPackages_Registry::active_version(), $newer );
-check( 'assets follow the winning copy', WpPackages_Registry::active_root(), '/newer' );
+
+// The library booted long before this line ran, and PHP cannot unload the
+// classes it already chose. A root pointing at the copy that merely registered
+// would hand out a schema and stylesheets the loaded classes never render, so
+// both of these follow what is actually running.
+check( 'the loaded version is reported apart from the highest', WpPackages_Registry::loaded_version(), $boot_version );
+check( 'assets follow the copy actually loaded', WpPackages_Registry::active_root(), dirname( __DIR__ ) );
 
 exec( 'rm -rf ' . escapeshellarg( $base ) );
 
 // ---------------------------------------------------------------- Language --
-
-use Lauzis\WpPackages\I18n\Language;
-
-function lang_reset() {
-	$GLOBALS['filters']     = array();
-	$GLOBALS['locale']      = 'en_US';
-	$GLOBALS['site_locale'] = 'en_US';
-}
-
-section( 'Language: a site with no translation plugin' );
-lang_reset();
-$GLOBALS['locale'] = 'lv_LV';
-check( 'current comes from the locale', Language::current(), 'lv' );
-check( 'the region is dropped', Language::normalize( 'pt_BR' ), 'pt' );
-check( 'a hyphenated tag works too', Language::normalize( 'zh-Hant' ), 'zh' );
-check( 'locale is available in full', Language::locale(), 'lv_LV' );
-check( 'the current language resolves to it', Language::locale_for( 'lv' ), 'lv_LV' );
-check( 'source says none', Language::source(), 'none' );
-check( 'not multilingual', Language::is_multilingual(), false );
-check( 'available is the one language', Language::available(), array( 'lv' ) );
-check( 'a post falls back to the request', Language::for_post( 7 ), 'lv' );
-
-section( 'Language: WPML' );
-lang_reset();
-add_filter( 'wpml_current_language', function () { return 'de'; } );
-add_filter( 'wpml_default_language', function () { return 'en'; } );
-add_filter( 'wpml_post_language_details', function ( $v, $post_id ) {
-	return 42 === $post_id ? array( 'language_code' => 'fr' ) : null;
-} );
-add_filter( 'wpml_active_languages', function () {
-	return array(
-		'en' => array( 'language_code' => 'en', 'default_locale' => 'en_US' ),
-		'de' => array( 'language_code' => 'de', 'default_locale' => 'de_DE' ),
-	);
-} );
-check( "current is WPML's", Language::current(), 'de' );
-check( 'a post answers for itself', Language::for_post( 42 ), 'fr' );
-check( 'an untranslated post falls back', Language::for_post( 43 ), 'de' );
-check( 'default language', Language::default_language(), 'en' );
-check( 'available languages', Language::available(), array( 'en', 'de' ) );
-check( 'multilingual', Language::is_multilingual(), true );
-check( 'source says wpml', Language::source(), 'wpml' );
-check( 'a code resolves to its locale', Language::locale_for( 'de' ), 'de_DE' );
-check( 'and so does another', Language::locale_for( 'en' ), 'en_US' );
-check( 'an unknown code is returned as given', Language::locale_for( 'xx' ), 'xx' );
-
-section( 'Language: a plugin registered but not yet answering' );
-lang_reset();
-// What WPML does before it has finished setting up. A registered filter that
-// returns nothing must not be mistaken for an answer.
-add_filter( 'wpml_current_language', function () { return null; } );
-$GLOBALS['locale'] = 'es_ES';
-check( 'falls through to the locale', Language::current(), 'es' );
-
-section( 'Language: anything else answers through the filter' );
-lang_reset();
-add_filter( 'wp_packages_current_language', function () { return 'sv'; } );
-check( 'the filter decides', Language::current(), 'sv' );
-check( 'source says filter', Language::source(), 'filter' );
-lang_reset();
-add_filter( 'wp_packages_post_language', function ( $c, $id ) { return 'no'; } );
-check( 'a post can be overridden', Language::for_post( 5 ), 'no' );
-
-// Declared inside a conditional so PHP does not hoist them: every section above
-// this point has to run on a site where Polylang is genuinely absent.
-if ( true ) {
-	function pll_current_language( $f = '' ) { return 'it'; }
-	function pll_default_language( $f = '' ) { return 'en'; }
-	function pll_get_post_language( $id, $f = '' ) { return 99 === $id ? 'nl' : false; }
-	function pll_languages_list( $a = array() ) {
-		return ( isset( $a['fields'] ) && 'locale' === $a['fields'] )
-			? array( 'en_US', 'it_IT', 'nl_NL' )
-			: array( 'en', 'it', 'nl' );
-	}
-}
-
-section( 'Language: Polylang' );
-lang_reset();
-check( "current is Polylang's", Language::current(), 'it' );
-check( 'a post answers for itself', Language::for_post( 99 ), 'nl' );
-check( 'an untranslated post falls back', Language::for_post( 100 ), 'it' );
-check( 'default language', Language::default_language(), 'en' );
-check( 'available languages', Language::available(), array( 'en', 'it', 'nl' ) );
-check( 'source says polylang', Language::source(), 'polylang' );
-check( 'polylang code resolves too', Language::locale_for( 'it' ), 'it_IT' );
-
-section( 'Language: WPML wins when both are somehow present' );
-lang_reset();
-add_filter( 'wpml_current_language', function () { return 'de'; } );
-check( 'wpml takes precedence', Language::current(), 'de' );
-check( 'and is named as the source', Language::source(), 'wpml' );
+//
+// In tests/language.php, run once per translation plugin (composer test).
 
 // ------------------------------------------------------------------ Footer --
 
