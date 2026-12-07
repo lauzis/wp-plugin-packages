@@ -69,6 +69,26 @@ Lauzis\WpPackages\Testing\load_language_backend( $backend );
 
 require dirname( __DIR__ ) . '/testing/wp-functions.php';
 
+/** The term_taxonomy table, from the fixture: all Language reads from wpdb. */
+$GLOBALS['wpdb'] = new class() {
+	public $term_taxonomy = 'wp_term_taxonomy';
+
+	public function prepare( $query, ...$args ) {
+		return vsprintf( $query, $args );
+	}
+
+	public function get_row( $query ) {
+		if ( ! preg_match( '/term_id = (\d+)/', $query, $m ) || ! isset( F::$terms[ (int) $m[1] ] ) ) {
+			return null;
+		}
+
+		return (object) array(
+			'term_taxonomy_id' => (int) $m[1] + 1000,
+			'taxonomy'         => F::$terms[ (int) $m[1] ]['taxonomy'],
+		);
+	}
+};
+
 // ------------------------------------------------------------------ runner --
 
 $pass = 0;
@@ -167,6 +187,15 @@ check( 'a category in English', Language::for_term( 6 ), $multi ? 'en' : '' );
 check( 'a term the plugin does not know', Language::for_term( 999 ), '' );
 check( 'term translations', Language::term_translations( 5 ), $multi ? array( 'en' => 6, 'lv' => 5 ) : array() );
 check( 'term translation into English', Language::translated_term( 5, 'en' ), $multi ? 6 : 0 );
+F::$current = 'en';
+// WPML answers get_term( 5 ) with the English term 6 while English is current.
+check( 'asked from another language, a term keeps its own', Language::for_term( 5 ), $multi ? 'lv' : '' );
+check( 'and its translations', Language::term_translations( 5 ), $multi ? array( 'en' => 6, 'lv' => 5 ) : array() );
+$saved_wpdb = $GLOBALS['wpdb'];
+unset( $GLOBALS['wpdb'] );
+check( 'without a database, get_term() is all there is', Language::for_term( 6 ), $multi ? 'en' : '' );
+$GLOBALS['wpdb'] = $saved_wpdb;
+F::$current = 'lv';
 
 section( 'switching' );
 site();

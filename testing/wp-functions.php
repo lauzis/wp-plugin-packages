@@ -17,10 +17,16 @@ if ( ! function_exists( 'get_term' ) ) {
 			return null;
 		}
 
-		return (object) array(
-			'term_id'          => $term_id,
-			'term_taxonomy_id' => $term_id + 1000,
-			'taxonomy'         => F::$terms[ $term_id ]['taxonomy'],
+		// Filtered as WordPress filters it: the fake WPML answers with the
+		// current language's translation, as the real one does.
+		return apply_filters(
+			'get_term',
+			(object) array(
+				'term_id'          => $term_id,
+				'term_taxonomy_id' => $term_id + 1000,
+				'taxonomy'         => F::$terms[ $term_id ]['taxonomy'],
+			),
+			F::$terms[ $term_id ]['taxonomy']
 		);
 	}
 }
