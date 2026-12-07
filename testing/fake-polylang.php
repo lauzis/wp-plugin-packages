@@ -242,6 +242,31 @@ namespace Lauzis\WpPackages\Testing\Polylang {
 		return $found;
 	}
 
+	function wpml_permalink( $url, $lang = '' ) {
+		$lang = $lang ? $lang : \pll_current_language();
+		$path = 0 === strpos( (string) $url, F::HOME ) ? substr( (string) $url, strlen( F::HOME ) ) : null;
+
+		if ( null === $path || ! $lang ) {
+			return $url;
+		}
+
+		foreach ( array_keys( F::$languages ) as $code ) {
+			if ( 0 === strpos( $path, $code . '/' ) ) {
+				$path = substr( $path, strlen( $code ) + 1 );
+				break;
+			}
+		}
+
+		return F::home( $lang ) . $path;
+	}
+
+	/** Polylang builds a post's address in the post's own language. */
+	function post_link( $url, $post_id = 0 ) {
+		$lang = \pll_get_post_language( (int) $post_id );
+
+		return $lang ? wpml_permalink( $url, $lang ) : $url;
+	}
+
 	function wpml_register_single_string( $context, $name, $value ) {
 		\pll_register_string( $name, $value, $context );
 	}
@@ -261,6 +286,8 @@ namespace Lauzis\WpPackages\Testing\Polylang {
 			'wpml_element_trid'             => array( __NAMESPACE__ . '\\wpml_element_trid', 3 ),
 			'wpml_get_element_translations' => array( __NAMESPACE__ . '\\wpml_get_element_translations', 3 ),
 			'wpml_translate_single_string'  => array( __NAMESPACE__ . '\\wpml_translate_single_string', 4 ),
+			'wpml_permalink'                => array( __NAMESPACE__ . '\\wpml_permalink', 2 ),
+			'post_link'                     => array( __NAMESPACE__ . '\\post_link', 2 ),
 		);
 
 		foreach ( $filters as $hook => $callback ) {
@@ -429,6 +456,12 @@ namespace {
 		}
 
 		return $translations;
+	}
+
+	function pll_home_url( $lang = '' ) {
+		$lang = $lang ? $lang : pll_current_language();
+
+		return F::home( $lang ? $lang : null );
 	}
 
 	function pll_is_translated_post_type( $post_type ) {

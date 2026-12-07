@@ -36,6 +36,9 @@ class Language {
 	/** Pass to switch_to() for "no language": every language at once. */
 	const ALL = 'all';
 
+	/** Post meta holding the language a post was translated from, where the plugin does not record it. */
+	const SOURCE_META = '_wp_packages_source_language';
+
 	/**
 	 * What switch_to() replaced, newest last, for restore().
 	 *
@@ -419,6 +422,304 @@ class Language {
 		$translations = self::term_translations( $term_id );
 
 		return isset( $translations[ $code ] ) ? $translations[ $code ] : 0;
+	}
+
+	/**
+	 * The home page's address in a language, e.g. "https://example.com/en/".
+	 *
+	 * @param string $code
+	 * @return string
+	 */
+	public static function home_url( $code ) {
+		$code = self::clean( $code );
+		$home = function_exists( 'home_url' ) ? home_url( '/' ) : '/';
+
+		if ( self::UNKNOWN === $code ) {
+			return $home;
+		}
+
+		if ( self::has_polylang() && function_exists( 'pll_home_url' ) ) {
+			$url = pll_home_url( $code );
+		} elseif ( self::has_filter( 'wpml_permalink' ) ) {
+			$url = apply_filters( 'wpml_permalink', $home, $code );
+		} else {
+			$url = $home;
+		}
+
+		return is_string( $url ) && '' !== $url ? $url : $home;
+	}
+
+	/**
+	 * A post's address in its own language.
+	 *
+	 * WPML builds a permalink in the current language, so a post asked for
+	 * from a page in another language gets an address that is not its own;
+	 * Polylang uses the post's. Taken here with the post's language switched
+	 * in, which gives the same answer from both.
+	 *
+	 * @param int $post_id
+	 * @return string
+	 */
+	public static function permalink( $post_id ) {
+		$post_id = (int) $post_id;
+
+		if ( $post_id <= 0 || ! function_exists( 'get_permalink' ) ) {
+			return '';
+		}
+
+		$code     = self::for_post( $post_id, false );
+		$switched = self::UNKNOWN !== $code && self::switch_to( $code );
+
+		try {
+			$url = get_permalink( $post_id );
+		} finally {
+			if ( $switched ) {
+				self::restore();
+			}
+		}
+
+		return is_string( $url ) ? $url : '';
+	}
+
+	/**
+	 * Put a post in a language, on its own (no translations yet).
+	 *
+	 * @param int    $post_id
+	 * @param string $code
+	 * @return bool Whether a translation plugin took it.
+	 */
+	public static function set_post_language( $post_id, $code ) {
+		$post_id = (int) $post_id;
+		$code    = self::clean( $code );
+
+		if ( $post_id <= 0 || self::UNKNOWN === $code ) {
+			return false;
+		}
+
+		if ( self::has_polylang() ) {
+			if ( ! function_exists( 'pll_set_post_language' ) ) {
+				return false;
+			}
+
+			pll_set_post_language( $post_id, $code );
+
+			return true;
+		}
+
+		if ( self::has_filter( 'wpml_set_element_language_details' ) || self::has_action( 'wpml_set_element_language_details' ) ) {
+			$type = function_exists( 'get_post_type' ) ? (string) get_post_type( $post_id ) : 'post';
+
+			do_action(
+				'wpml_set_element_language_details',
+				array(
+					'element_id'           => $post_id,
+					'element_type'         => 'post_' . $type,
+					'trid'                 => false,
+					'language_code'        => $code,
+					'source_language_code' => null,
+				)
+			);
+
+			return true;
+		}
+
+		return false;
+	}
+
+	/**
+	 * Make posts translations of each other: language code => post id.
+	 *
+	 * Each post is put in its language too. The first one listed is the
+	 * original (see source_language()).
+	 *
+	 * @param array<string, int> $translations
+	 * @return bool Whether a translation plugin took it.
+	 */
+	public static function link_translations( array $translations ) {
+		$translations = array_filter( array_map( 'intval', $translations ) );
+
+		if ( ! $translations ) {
+			return false;
+		}
+
+		$codes  = array_keys( $translations );
+		$source = $codes[0];
+
+		if ( self::has_polylang() ) {
+			if ( ! function_exists( 'pll_set_post_language' ) || ! function_exists( 'pll_save_post_translations' ) ) {
+				return false;
+			}
+
+			foreach ( $translations as $code => $id ) {
+				pll_set_post_language( $id, $code );
+				self::set_source_language( $id, $code === $source ? '' : $source );
+			}
+
+			pll_save_post_translations( $translations );
+
+			return true;
+		}
+
+		if ( ! self::has_filter( 'wpml_set_element_language_details' ) && ! self::has_action( 'wpml_set_element_language_details' ) ) {
+			return false;
+		}
+
+		$type = function_exists( 'get_post_type' ) ? (string) get_post_type( $translations[ $source ] ) : 'post';
+		$type = 'post_' . ( '' === $type ? 'post' : $type );
+		$trid = false;
+
+		foreach ( $translations as $code => $id ) {
+			do_action(
+				'wpml_set_element_language_details',
+				array(
+					'element_id'           => $id,
+					'element_type'         => $type,
+					'trid'                 => $trid,
+					'language_code'        => $code,
+					'source_language_code' => $code === $source ? null : $source,
+				)
+			);
+
+			if ( false === $trid ) {
+				$trid = apply_filters( 'wpml_element_trid', null, $translations[ $source ], $type );
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * Put a term in a language, on its own.
+	 *
+	 * @param int    $term_id
+	 * @param string $code
+	 * @return bool
+	 */
+	public static function set_term_language( $term_id, $code ) {
+		return self::link_term_translations( array( self::clean( $code ) => (int) $term_id ) );
+	}
+
+	/**
+	 * Make terms translations of each other: language code => term id.
+	 *
+	 * @param array<string, int> $translations
+	 * @return bool Whether a translation plugin took it.
+	 */
+	public static function link_term_translations( array $translations ) {
+		$translations = array_filter( array_map( 'intval', $translations ) );
+		unset( $translations[ self::UNKNOWN ] );
+
+		if ( ! $translations ) {
+			return false;
+		}
+
+		if ( self::has_polylang() ) {
+			if ( ! function_exists( 'pll_set_term_language' ) ) {
+				return false;
+			}
+
+			foreach ( $translations as $code => $id ) {
+				pll_set_term_language( $id, $code );
+			}
+
+			if ( count( $translations ) > 1 && function_exists( 'pll_save_term_translations' ) ) {
+				pll_save_term_translations( $translations );
+			}
+
+			return true;
+		}
+
+		if ( ( ! self::has_filter( 'wpml_set_element_language_details' ) && ! self::has_action( 'wpml_set_element_language_details' ) ) || ! function_exists( 'get_term' ) ) {
+			return false;
+		}
+
+		$codes  = array_keys( $translations );
+		$source = $codes[0];
+		$trid   = false;
+
+		foreach ( $translations as $code => $id ) {
+			$term = get_term( $id );
+
+			if ( ! is_object( $term ) || ! isset( $term->term_taxonomy_id, $term->taxonomy ) ) {
+				continue;
+			}
+
+			$type = 'tax_' . $term->taxonomy;
+
+			do_action(
+				'wpml_set_element_language_details',
+				array(
+					'element_id'           => (int) $term->term_taxonomy_id,
+					'element_type'         => $type,
+					'trid'                 => $trid,
+					'language_code'        => $code,
+					'source_language_code' => $code === $source ? null : $source,
+				)
+			);
+
+			if ( false === $trid ) {
+				$trid = apply_filters( 'wpml_element_trid', null, (int) $term->term_taxonomy_id, $type );
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * Which language a post was translated from: '' for an original, a code
+	 * for a translation, null when nothing knows.
+	 *
+	 * WPML records it. Polylang does not (its WPML layer guesses the lowest id
+	 * is the original), so on Polylang it is read from post meta, which
+	 * link_translations() and set_source_language() write; a site moving from
+	 * WPML copies WPML's answer there before switching.
+	 *
+	 * @param int $post_id
+	 * @return string|null
+	 */
+	public static function source_language( $post_id ) {
+		$post_id = (int) $post_id;
+
+		if ( $post_id <= 0 ) {
+			return null;
+		}
+
+		if ( ! self::has_polylang() && self::has_filter( 'wpml_element_language_details' ) ) {
+			$type    = function_exists( 'get_post_type' ) ? (string) get_post_type( $post_id ) : 'post';
+			$details = apply_filters(
+				'wpml_element_language_details',
+				null,
+				array(
+					'element_id'   => $post_id,
+					'element_type' => '' === $type ? 'post' : $type,
+				)
+			);
+
+			if ( ! is_object( $details ) || empty( $details->language_code ) ) {
+				return null;
+			}
+
+			return self::clean( isset( $details->source_language_code ) ? (string) $details->source_language_code : '' );
+		}
+
+		if ( ! function_exists( 'metadata_exists' ) || ! function_exists( 'get_post_meta' ) || ! metadata_exists( 'post', $post_id, self::SOURCE_META ) ) {
+			return null;
+		}
+
+		return self::clean( (string) get_post_meta( $post_id, self::SOURCE_META, true ) );
+	}
+
+	/**
+	 * Record which language a post was translated from ('' for an original),
+	 * where the translation plugin does not (Polylang).
+	 *
+	 * @param int    $post_id
+	 * @param string $code
+	 */
+	public static function set_source_language( $post_id, $code ) {
+		if ( (int) $post_id > 0 && function_exists( 'update_post_meta' ) ) {
+			update_post_meta( (int) $post_id, self::SOURCE_META, self::clean( $code ) );
+		}
 	}
 
 	/**

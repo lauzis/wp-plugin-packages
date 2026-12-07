@@ -205,6 +205,51 @@ check( 'follows a switch', Language::translate_string( 'Lejupielādēt', 'lonsda
 Language::restore();
 check( 'no translation: the original', Language::translate_string( 'Lejupielādēt', 'lonsda', 'button', 'xx' ), 'Lejupielādēt' );
 
+section( 'addresses' );
+site();
+check( 'home in the default language', Language::home_url( 'lv' ), 'https://example.test/' );
+check( 'home in another', Language::home_url( 'ru' ), $multi ? 'https://example.test/ru/' : 'https://example.test/' );
+check( 'home with no language', Language::home_url( '' ), 'https://example.test/' );
+F::$current = 'en';
+check(
+	"a post's address is in its own language, asked from another",
+	Language::permalink( 20 ),
+	$multi ? 'https://example.test/ru/?p=20' : 'https://example.test/?p=20'
+);
+check( 'and the language being viewed is left as it was', Language::current(), $multi ? 'en' : 'lv' );
+
+section( 'writing languages' );
+site();
+F::post( 50, 'lv' );
+F::post( 51, 'lv' );
+F::post( 52, 'lv' );
+check( 'a post put in a language', Language::set_post_language( 51, 'ru' ), $multi );
+check( 'is in it', Language::for_post( 51, false ), $multi ? 'ru' : '' );
+check( 'posts linked as translations', Language::link_translations( array( 'lv' => 50, 'ru' => 51, 'en' => 52 ) ), $multi );
+check( 'are translations of each other', Language::translations( 52 ), $multi ? array( 'en' => 52, 'lv' => 50, 'ru' => 51 ) : array( 'lv' => 52 ) );
+check( 'the first listed is the original', Language::source_language( 50 ), $multi ? '' : null );
+check( 'the others say where they came from', Language::source_language( 52 ), $multi ? 'lv' : null );
+F::term( 7, 'lv', 'category' );
+F::term( 8, 'lv', 'category' );
+check( 'terms linked as translations', Language::link_term_translations( array( 'lv' => 7, 'en' => 8 ) ), $multi );
+check( 'are translations of each other', Language::term_translations( 7 ), $multi ? array( 'en' => 8, 'lv' => 7 ) : array() );
+
+section( 'where a translation came from' );
+site();
+// The worksheet: Latvian is the original although its id is the highest.
+F::source( 30, '' );
+F::source( 12, 'lv' );
+F::source( 20, 'lv' );
+if ( 'polylang' === $backend ) {
+	// Polylang records nothing; the site copies WPML's answer into meta.
+	check( 'unknown until recorded', Language::source_language( 12 ), null );
+	Language::set_source_language( 30, '' );
+	Language::set_source_language( 12, 'lv' );
+}
+check( 'the original', Language::source_language( 30 ), $multi ? '' : null );
+check( 'a translation', Language::source_language( 12 ), $multi ? 'lv' : null );
+check( 'a post nothing knows', Language::source_language( 999 ), null );
+
 section( "WPML's hooks, which Polylang answers too" );
 site();
 // Code not yet moved to Language still calls these. On a Polylang site
