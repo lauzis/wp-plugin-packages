@@ -355,6 +355,7 @@ on a site with WPML, with Polylang, or with neither.
 ```php
 Language::current();                    // 'lv'  — the request
 Language::for_post( $id );              // 'fr'  — that post, wherever it is asked from
+Language::for_post( $id, false );       // '' if no plugin knows the post, rather than the request's
 Language::for_term( $term_id );         // 'en'  — '' if the term has none
 Language::default_language();           // 'en'
 Language::available();                  // ['en', 'lv']

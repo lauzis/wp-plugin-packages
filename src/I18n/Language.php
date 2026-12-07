@@ -77,10 +77,13 @@ class Language {
 	 * background (a cron job, a REST call, a sync) has a language while the
 	 * request has nothing meaningful to say.
 	 *
-	 * @param int $post_id
+	 * @param int  $post_id
+	 * @param bool $fallback Answer with the request's language when no plugin
+	 *                       knows the post. Pass false to get '' instead, for a
+	 *                       caller with a fallback of its own.
 	 * @return string A language code, or '' if nothing could be determined.
 	 */
-	public static function for_post( $post_id ) {
+	public static function for_post( $post_id, $fallback = true ) {
 		$post_id = (int) $post_id;
 		$code    = self::UNKNOWN;
 
@@ -92,7 +95,7 @@ class Language {
 			}
 		}
 
-		if ( self::UNKNOWN === $code ) {
+		if ( self::UNKNOWN === $code && $fallback ) {
 			$code = self::current();
 		}
 

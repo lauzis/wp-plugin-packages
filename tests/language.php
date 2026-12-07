@@ -150,6 +150,8 @@ site();
 check( 'a post in Russian', Language::for_post( 20 ), $multi ? 'ru' : 'lv' );
 check( 'a page in Latvian', Language::for_post( 40 ), 'lv' );
 check( 'a post the plugin does not know falls back to the request', Language::for_post( 999 ), 'lv' );
+check( 'or to nothing, when asked not to', Language::for_post( 999, false ), '' );
+check( 'without a plugin nothing knows a post', Language::for_post( 30, false ), $multi ? 'lv' : '' );
 check(
 	'translations, the post itself included',
 	Language::translations( 12 ),
